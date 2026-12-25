@@ -14,7 +14,7 @@ mutation.
 import re
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 DATA_ROOT = Path.cwd() / ".tmp-cited-research"
 
@@ -23,12 +23,12 @@ DATA_ROOT = Path.cwd() / ".tmp-cited-research"
 # quotes, spaces, shell metacharacters, hidden-file leaders, and traversal
 # sequences — all of which would either escape DATA_ROOT after expansion
 # or break the kebab-case contract.
-_SLUG_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_SLUG_PATTERN = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
 def validate_slug(slug: str) -> None:
     """Reject slugs that could escape DATA_ROOT or break the slug contract."""
-    if not _SLUG_PATTERN.match(slug):
+    if not _SLUG_PATTERN.fullmatch(slug):
         print(
             f"Error: invalid slug: {slug!r} "
             "(expected kebab-case lowercase alphanumerics)",
@@ -91,9 +91,14 @@ def safe_target(slug: str, rel: str) -> Path:
     validate_slug(slug)
     rel_path = Path(rel)
     # `is_absolute()` is platform-dependent (on Windows, "/etc" is not absolute),
-    # so also reject any leading path separator explicitly.
+    # so also reject any leading path separator explicitly. A Windows drive
+    # ("C:foo", "C:\x", UNC) escapes the join on Windows, so it is rejected
+    # on every platform.
+    win = PureWindowsPath(rel)
     if (
         rel_path.is_absolute()
+        or win.drive
+        or win.root
         or rel.startswith("/")
         or rel.startswith("\\")
         or any(p == ".." for p in rel_path.parts)

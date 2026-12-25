@@ -30,6 +30,10 @@ def main() -> None:
     slug, rel = sys.argv[1], sys.argv[2]
     target = safe_target(slug, rel)
     require_slug_root(slug)
+    # Decode as UTF-8: the platform default (cp1252 on Windows) would alter
+    # non-ASCII text before it is persisted.
+    if hasattr(sys.stdin, "reconfigure"):
+        sys.stdin.reconfigure(encoding="utf-8")
     atomic_write(target, sys.stdin.read())
     print(str(target))
 
