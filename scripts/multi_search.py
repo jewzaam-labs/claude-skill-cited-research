@@ -409,8 +409,18 @@ def _fetch_json(url: str) -> dict:
     return json.loads(body)
 
 
-def _scholarly_wave(query: str, limit: int, sources: list[str], label: str) -> list:
-    """Query every source in one wave, keeping whatever answers."""
+def _scholarly_wave(
+    query: str,
+    limit: int,
+    sources: list[str],
+    label: str,
+    failures: list[dict] | None = None,
+) -> list:
+    """Query every source in one wave, keeping whatever answers.
+
+    A source that fails is appended to `failures` so the caller can put it in
+    the payload; stderr alone does not reach a caller that never sees it.
+    """
     encoded = urllib.parse.quote(query, safe="")
     records: list[dict] = []
     for name in sources:
@@ -419,6 +429,10 @@ def _scholarly_wave(query: str, limit: int, sources: list[str], label: str) -> l
             payload = with_retry(lambda u=url: _fetch_json(u), name, attempts=2)
         except Exception as e:  # noqa: BLE001 — one dead source is not a dead wave
             print(f"Warning: {name} failed: {e}", file=sys.stderr)
+            if failures is not None:
+                failures.append(
+                    {"wave": label, "backends": name, "error": str(e)[:200]}
+                )
             continue
         for record in _SCHOLARLY_PARSERS[name](payload):
             record.update({"wave": label, "backends": name})
@@ -429,12 +443,17 @@ def _scholarly_wave(query: str, limit: int, sources: list[str], label: str) -> l
 def search_scholarly(query: str, limit: int) -> dict:
     """Search the scholarly APIs in two waves, same contract as search_ddg."""
     wave_a, wave_b = split_waves(",".join(SCHOLARLY_SOURCES))
-    return collect_waves(
+    source_failures: list[dict] = []
+    payload = collect_waves(
         wave_a,
         wave_b,
-        lambda members, label: _scholarly_wave(query, limit, members, label),
+        lambda members, label: _scholarly_wave(
+            query, limit, members, label, source_failures
+        ),
         prefix="scholarly:",
     )
+    payload["coverage"]["waves_failed"].extend(source_failures)
+    return payload
 
 
 # Official-API engines. One request to one independent index, so each is a
@@ -805,6 +824,7 @@ def main():
     all_results: list[dict] = []
     per_engine: dict[str, dict] = {}
     failures = 0
+    failed_engines: list[dict] = []
     for engine in engines:
         try:
             # `backends` is ddgs-specific — another engine with its own API
@@ -814,10 +834,28 @@ def main():
             payload = ENGINE_FUNCTIONS[engine](args.query, args.limit, **extra)
             all_results.extend(payload["results"])
             per_engine[engine] = payload["coverage"]
-        except Exception as e:  # noqa: BLE001
+        except (Exception, SystemExit) as e:  # noqa: BLE001
+            # SystemExit: search_ddg exits when ddgs is missing; the other
+            # engines' results must survive that.
             failures += 1
             print(f"Warning: {engine} search failed: {e}", file=sys.stderr)
+            failed_engines.append(
+                {
+                    "wave": engine,
+                    "backends": engine,
+                    "error": str(e)[:200] or type(e).__name__,
+                }
+            )
     coverage = merge_coverage(per_engine) if per_engine else {}
+    if failed_engines:
+        # The payload, not stderr, is what the caller can rely on.
+        coverage = {
+            **(coverage or {"waves_ok": [], "independent_samples": 0}),
+            "waves_failed": [
+                *(coverage.get("waves_failed") or []),
+                *failed_engines,
+            ],
+        }
 
     deduped = deduplicate(all_results)
     if coverage:

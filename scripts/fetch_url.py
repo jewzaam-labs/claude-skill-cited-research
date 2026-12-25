@@ -144,6 +144,18 @@ def is_encyclopedia(url: str) -> bool:
     return any(host == h or host.endswith("." + h) for h in ENCYCLOPEDIA_HOSTS)
 
 
+def _is_denied(host: str, href: str) -> bool:
+    """Match denylist entries as host suffixes, with an optional path prefix."""
+    path = urllib.parse.urlparse(href).path
+    for bad in _REF_HOST_DENYLIST:
+        bad_host, _, bad_path = bad.partition("/")
+        if host != bad_host and not host.endswith("." + bad_host):
+            continue
+        if not bad_path or path == "/" + bad_path or path.startswith(f"/{bad_path}/"):
+            return True
+    return False
+
+
 class _RefExtractor(HTMLParser):
     """Collect outbound citation links from an encyclopedia article.
 
@@ -171,7 +183,7 @@ class _RefExtractor(HTMLParser):
         host = urllib.parse.urlparse(href).netloc.lower()
         if not host or host == self.page_host:
             return
-        if any(bad in href for bad in _REF_HOST_DENYLIST):
+        if _is_denied(host, href):
             return
         if "external" in (d.get("class") or ""):
             self.marked.append(href)
@@ -609,22 +621,38 @@ def run_batch(slug: str, lines: list[str]) -> None:
     Exists because the alternative is a hand-rolled shell loop per run, and
     the loop is where filename collisions and swallowed failures get
     reinvented. Failures are counted, not fatal: a 20-30% inaccessibility
-    rate is the expected case.
+    rate is the expected case. A request the service rejects as malformed
+    counts as a failure of that URL; only the service or policy being down
+    (exit 3) aborts the queue.
     """
     ok = failed = 0
-    for line in lines:
-        url = line.strip()
-        if not url or url.startswith("#"):
-            continue
-        # A SystemExit from `fetch` means the service or the policy is down,
-        # not that this URL is bad. Let it abort the queue.
-        out = fetch_one(slug, f"fetched/{url_to_name(url)}", url)
-        if out.startswith("OK"):
-            ok += 1
-        else:
-            failed += 1
-        print(out, flush=True)
-    print(f"batch complete: ok={ok} failed={failed}", file=sys.stderr)
+    current = ""
+    try:
+        for line in lines:
+            url = line.strip()
+            if not url or url.startswith("#"):
+                continue
+            current = url
+            try:
+                out = fetch_one(slug, f"fetched/{url_to_name(url)}", url)
+            except SystemExit as e:
+                # Exit 1 is the service rejecting this one request as
+                # malformed (the reason is already on stderr): a page-level
+                # failure. Anything else (3) is the service or policy down
+                # and aborts the queue.
+                if e.code != 1:
+                    raise
+                out = f"FAILED (request rejected by service)	{url}"
+            if out.startswith("OK"):
+                ok += 1
+            else:
+                failed += 1
+            print(out, flush=True)
+    except SystemExit:
+        print(f"batch aborted at {current}", file=sys.stderr)
+        raise
+    finally:
+        print(f"batch complete: ok={ok} failed={failed}", file=sys.stderr)
 
 
 def main() -> None:

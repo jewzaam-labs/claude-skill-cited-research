@@ -40,9 +40,10 @@ one per line, derives each filename from the URL, and writes into
 
 Blank lines and `#` comments are skipped. Each URL prints its own
 `<status>\t<path>` line; a `batch complete: ok=N failed=N` summary goes to
-stderr. A page failure is counted and the queue continues; a service or
-policy failure aborts it, because every remaining URL would fail the same
-way. Prefer this over a hand-rolled shell loop — the loop is where
+stderr. A page failure, including a request the service rejects as
+malformed, is counted and the queue continues; a service or policy failure
+aborts it (naming the URL it stopped at, with the summary still printed),
+because every remaining URL would fail the same way. Prefer this over a hand-rolled shell loop — the loop is where
 filename collisions and swallowed failures get reinvented.
 
 The script calls the host-side fetch service, whose behavior — request
