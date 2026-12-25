@@ -56,6 +56,47 @@ def test_batch_continues_after_rejected_request(
     assert "ok=1 failed=1" in err
 
 
+def test_batch_records_rejected_request_as_failed_file(
+    data_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (data_root / "topic").mkdir()
+    url = "http://bad.test/a"
+
+    def fake_fetch(_url: str) -> tuple[str, str, bytes]:
+        raise fetch_url.RequestRejected("HTTP 400: nope")
+
+    with patch.object(fetch_url, "fetch", fake_fetch):
+        fetch_url.run_batch("topic", [url + "\n"])
+    status, path = capsys.readouterr().out.rstrip("\n").split("\t")
+    assert status == "FAILED (request rejected by service: HTTP 400: nope)"
+    text = Path(path).read_text(encoding="utf-8")
+    assert f"# Fetched: {url}" in text and f"# Status: {status}" in text
+
+
+def test_batch_aborts_on_local_write_error(
+    data_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (data_root / "topic").mkdir()
+
+    def fake_fetch(_url: str) -> tuple[str, str, bytes]:
+        return "OK", "text/plain", b"x" * 500
+
+    def full_disk(*_a: object) -> None:
+        print("Error writing: disk full", file=sys.stderr)
+        raise SystemExit(1)
+
+    with (
+        patch.object(fetch_url, "fetch", fake_fetch),
+        patch.object(fetch_url, "atomic_write", full_disk),
+    ):
+        with pytest.raises(SystemExit) as exc:
+            fetch_url.run_batch("topic", ["http://ok.test/a\n", "http://ok.test/b\n"])
+    assert exc.value.code == 1
+    err = capsys.readouterr().err
+    assert "batch aborted at http://ok.test/a" in err
+    assert "ok=0 failed=0" in err
+
+
 def test_batch_abort_names_url_and_prints_summary(
     data_root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
