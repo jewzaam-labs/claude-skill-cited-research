@@ -117,3 +117,22 @@ def test_scholarly_source_failure_is_recorded_in_payload() -> None:
         payload = multi_search.search_scholarly("q", 5)
     failed = payload["coverage"]["waves_failed"]
     assert any(f["backends"] == "openalex" for f in failed)
+
+
+def test_systemexit_error_names_exit_code() -> None:
+    with patch.object(
+        multi_search,
+        "ENGINE_FUNCTIONS",
+        {"ddg": _boom(SystemExit(1)), "other": _working},
+    ):
+        with patch.object(multi_search, "SUPPORTED_ENGINES", {"ddg", "other"}):
+            payload = _run_main(["--query", "x", "--engines", "ddg,other"])
+    err = payload["coverage"]["waves_failed"][0]["error"]
+    assert "code 1" in err
+
+
+def test_denylist_ignores_port_and_userinfo() -> None:
+    p = fetch_url._RefExtractor("example.org")
+    p.feed('<a href="https://user@web.archive.org:8443/web/1/x">a</a>')
+    p.feed('<a href="https://example.org:8080/y">b</a>')
+    assert p.urls() == []

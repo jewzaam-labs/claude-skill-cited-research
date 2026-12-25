@@ -140,7 +140,7 @@ _REF_HOST_DENYLIST = (
 
 def is_encyclopedia(url: str) -> bool:
     """True when a URL points at a reference work we mine instead of cite."""
-    host = urllib.parse.urlparse(url).netloc.lower()
+    host = urllib.parse.urlparse(url).hostname or ""
     return any(host == h or host.endswith("." + h) for h in ENCYCLOPEDIA_HOSTS)
 
 
@@ -180,7 +180,7 @@ class _RefExtractor(HTMLParser):
         href = (d.get("href") or "").strip()
         if not href.startswith(("http://", "https://")):
             return
-        host = urllib.parse.urlparse(href).netloc.lower()
+        host = urllib.parse.urlparse(href).hostname or ""
         if not host or host == self.page_host:
             return
         if _is_denied(host, href):
@@ -202,7 +202,7 @@ class _RefExtractor(HTMLParser):
 
 def extract_reference_urls(html: str, page_url: str) -> list[str]:
     """Return deduplicated outbound citation URLs from an article."""
-    host = urllib.parse.urlparse(page_url).netloc.lower()
+    host = urllib.parse.urlparse(page_url).hostname or ""
     parser = _RefExtractor(host)
     try:
         parser.feed(html)
