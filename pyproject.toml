@@ -57,5 +57,8 @@ addopts = "-m 'not live'"
 # writing tests for throwaway probes.
 omit = ["scripts/explore/*"]
 
+[tool.black]
+target-version = ["py312"]
+
 [tool.mypy]
 ignore_missing_imports = true

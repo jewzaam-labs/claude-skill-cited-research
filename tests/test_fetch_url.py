@@ -745,9 +745,8 @@ def test_check_exits_3_when_a_required_dependency_is_missing(
 def test_cookie_shell_is_failed():
     html = (
         "<html><body>"
-        + "<p>We use cookies to improve your experience. Accept all cookies to continue browsing this site today.</p>"
-        * 3
-        + "</body></html>"
+        + "<p>We use cookies to improve your experience. Accept all cookies "
+        "to continue browsing this site today.</p>" * 3 + "</body></html>"
     )
     out = fetch_url.render("http://x", "OK", "text/html", html.encode())
     assert "# Status: FAILED" in out
