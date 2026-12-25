@@ -503,6 +503,26 @@ def _classify_denial(status: int, body: str, base: str) -> str:
     return f"fetch service returned HTTP {status}: {_one_line(body, 200)}"
 
 
+class RequestRejected(SystemExit):
+    """The service rejected one request as malformed (exit 1, page-level)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(1)
+        self.reason = reason
+
+
+class LocalWriteError(SystemExit):
+    """A local path or write failure (exit 1); never a per-URL failure."""
+
+
+def _local(fn, *args):
+    """Run a persistence step, tagging its exit so run_batch can tell it apart."""
+    try:
+        return fn(*args)
+    except SystemExit as e:
+        raise LocalWriteError(e.code) from None
+
+
 def fetch(url: str) -> tuple[str, str, bytes]:
     """Fetch `url` via the service.
 
@@ -527,7 +547,7 @@ def fetch(url: str) -> tuple[str, str, bytes]:
             raise SystemExit(3)
         if e.code in (400, 405):
             print(f"Error: bad request to fetch service: {body[:200]}", file=sys.stderr)
-            raise SystemExit(1)
+            raise RequestRejected(f"HTTP {e.code}: {_one_line(body, 100)}")
         # 403 `refused:`, 502 `upstream error:`, and upstream statuses such
         # as 404 are all page-level failures. Record them and continue —
         # a 20-30% inaccessibility rate is expected, not exceptional.
@@ -593,10 +613,10 @@ def render(url: str, status: str, ctype: str, raw: bytes) -> str:
 
 def fetch_one(slug: str, rel: str, url: str) -> str:
     """Fetch one URL and persist it. Returns the line to print."""
-    target = safe_target(slug, rel)
+    target = _local(safe_target, slug, rel)
     status, ctype, raw = fetch(url)
     content = render(url, status, ctype, raw)
-    atomic_write(target, content)
+    _local(atomic_write, target, content)
     # `render` can downgrade OK to FAILED; report what was written, not what
     # the service said.
     status = content.split("# Status: ", 1)[1].split("\n", 1)[0]
@@ -609,8 +629,8 @@ def fetch_one(slug: str, rel: str, url: str) -> str:
     if status.startswith("OK") and "html" in ctype.lower() and is_encyclopedia(url):
         refs = extract_reference_urls(raw.decode("utf-8", errors="replace"), url)
         if refs:
-            refs_target = safe_target(slug, rel + ".refs")
-            atomic_write(refs_target, "\n".join(refs) + "\n")
+            refs_target = _local(safe_target, slug, rel + ".refs")
+            _local(atomic_write, refs_target, "\n".join(refs) + "\n")
             refs_note = f"\t{len(refs)} refs -> {refs_target}"
     return f"{status}\t{target}{refs_note}"
 
@@ -637,12 +657,16 @@ def run_batch(slug: str, lines: list[str]) -> None:
                 out = fetch_one(slug, f"fetched/{url_to_name(url)}", url)
             except SystemExit as e:
                 # Exit 1 is the service rejecting this one request as
-                # malformed (the reason is already on stderr): a page-level
-                # failure. Anything else (3) is the service or policy down
-                # and aborts the queue.
-                if e.code != 1:
+                # malformed: a page-level failure, recorded like any other.
+                # Local write/path errors and anything else (3, service or
+                # policy down) abort the queue.
+                if e.code != 1 or isinstance(e, LocalWriteError):
                     raise
-                out = f"FAILED (request rejected by service)	{url}"
+                reason = getattr(e, "reason", "see stderr")
+                target = safe_target(slug, f"fetched/{url_to_name(url)}")
+                status = f"FAILED (request rejected by service: {reason})"
+                atomic_write(target, render(url, status, "", b""))
+                out = f"{status}\t{target}"
             if out.startswith("OK"):
                 ok += 1
             else:
