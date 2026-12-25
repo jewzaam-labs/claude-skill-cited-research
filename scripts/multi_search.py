@@ -838,14 +838,13 @@ def main():
             # SystemExit: search_ddg exits when ddgs is missing; the other
             # engines' results must survive that.
             failures += 1
-            print(f"Warning: {engine} search failed: {e}", file=sys.stderr)
-            failed_engines.append(
-                {
-                    "wave": engine,
-                    "backends": engine,
-                    "error": str(e)[:200] or type(e).__name__,
-                }
+            msg = (
+                f"engine exited with code {e.code}; see stderr above"
+                if isinstance(e, SystemExit)
+                else str(e)[:200] or type(e).__name__
             )
+            print(f"Warning: {engine} search failed: {msg}", file=sys.stderr)
+            failed_engines.append({"wave": engine, "backends": engine, "error": msg})
     coverage = merge_coverage(per_engine) if per_engine else {}
     if failed_engines:
         # The payload, not stderr, is what the caller can rely on.
