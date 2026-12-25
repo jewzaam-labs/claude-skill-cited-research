@@ -436,6 +436,7 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    _data_paths.validate_slug(args.slug)
     slug_root = _data_paths.DATA_ROOT / args.slug
     deliverable = (
         Path(args.deliverable_dir)
