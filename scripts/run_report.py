@@ -450,7 +450,7 @@ def main() -> None:
         rates_path=Path(args.rates) if args.rates else None,
     )
     # Windows consoles default to cp1252; the report contains non-ASCII.
-    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
     print(report)
 
     # The report is a durable artifact, not just terminal output: it ships beside

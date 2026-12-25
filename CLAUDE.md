@@ -318,8 +318,10 @@ real project directory.
 
 ## Testing and Make Targets
 
-Use the Makefile for all validation — `make check` runs format, lint,
-typecheck, test, and coverage. The venv is created by the `$(PYTHON)`
+Use the Makefile for all validation — `make check` runs the read-only
+format check, lint, typecheck, test, and coverage (`test-format`,
+`test-lint`, `test-typecheck`, `test-unit`, `test-coverage`; `make format`
+rewrites files). The venv is created by the `$(PYTHON)`
 target; do not run `python -m venv` or `pip install` manually.
 
 Live-network tests are marked `@pytest.mark.live` and deselected by

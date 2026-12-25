@@ -445,12 +445,8 @@ def check_service() -> int:
         body = _read_error_body(e)
         print(_classify_denial(e.code, body, base), file=sys.stderr)
         return 3
-    except TimeoutError:
-        # A slow upstream is a page-level failure, not a dead service.
-        return f"FAILED (client timeout after {TIMEOUT_SECONDS}s)", "", b""
     except (urllib.error.URLError, OSError) as e:
-        if isinstance(getattr(e, "reason", None), TimeoutError):
-            return f"FAILED (client timeout after {TIMEOUT_SECONDS}s)", "", b""
+        # A timeout here means the service did not answer /healthz: unreachable.
         print(OFFLINE_MESSAGE.format(addr=base), file=sys.stderr)
         print(f"({e})", file=sys.stderr)
         return 3
